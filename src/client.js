@@ -4,19 +4,27 @@
  * 这个文件不是 ESM 模块，也不会被 tsc 编译：`scripts/build-client.mjs` 会把它
  * 原样包进 DSH 的「惰性 CJS 闭包工厂」外壳里（banner + intro + footer），产物是
  * `lib/client.js`。因此这里使用 `require('react')`，由外壳注入的 require 解析
- * 平台共享模块（react 是 platform.ts 白名单里的一员）。
+ * 平台共享模块（react / react-dom / 图标集都是 platform.ts 白名单里的成员）。
+ *
+ * 本插件是「壁纸 + 皮肤」一体的：`src/islands/client-slice.js`（由
+ * `scripts/sync-islands.mjs` 从 dsh-islands-ui 切出）提供浮岛皮肤本体，
+ * 构建时被拼在同一个工厂作用域里，取用方式是下面这句 `__islandsSkinFactory(...)`。
+ * 两半共用同一份设置卡片：壁纸滑块算出的 `--isl-*` / `--dsw-alias-*` 直接喂给
+ * 皮肤表面，皮肤不再单独铺一层不透明画布，壁纸因此能从底下透出来。
  *
  * 设计边界（遵循 DSH 插件前端三条硬限制）：
  *  - 只用增量槽位：`plugins.bundle.config`（包详情页配置区，0.2.x）/ `settings.plugin.item`
- *    （旧版设置页，按 boot graph 自动二选一）、
- *    `sidebar.panellist`（左侧栏面板入口）与 `main`（keyed，仅 key=wallpaper-studio）；
+ *    （旧版设置页，按 boot graph 自动二选一），以及 `main`（keyed，仅 key=wallpaper-studio，
+ *    供设置卡片里的「面板」按钮打开整页控制台）；
  *  - 不替换 root / sidebar / rightbar / conversation 等父级 single 槽位；
- *  - 不 import 任何 `@deepseek-ai/*` 的值（只 require('react')）。
+ *  - 平台模块一律走外壳注入的 require。
  */
 
 'use strict';
 
 const React = require('react');
+const ReactDOM = require('react-dom');
+const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
 const h = React.createElement;
 
 const PLUGIN_ID = 'dsh-wallpaper-studio';
@@ -40,22 +48,14 @@ const zh = {
   subtitle: '动态壁纸 · 主题色 · 透明度',
   toggle: '启用',
   offHint: '已关闭，界面恢复原生外观。',
-  openPanel: '在左侧栏打开壁纸工作室',
+  openPanel: '打开壁纸工作室全屏面板',
   panelShort: '面板',
   closePanel: '返回对话',
   enableWallpaper: '启用壁纸',
-  panelHint: '在左侧栏点「壁纸工作室」随时回来；所有改动即时生效，配置只保存在这台电脑的浏览器里。',
-  save: '保存',
-  saveConfig: '保存配置',
-  saveHint: '立即写入本机浏览器；平时改动也会自动保存',
-  saved: '已保存',
-  saveFailed: '保存失败',
+  panelHint: '入口在「设置 → 已安装插件 → 壁纸工作室」。所有改动即时生效并自动保存在这台电脑的浏览器里。',
   saveFailedDetail: '保存失败：改动只在本次会话生效，请检查浏览器存储权限或可用空间。',
-  autoSaveOn: '自动保存已开启',
-  savedAt: '已保存',
-  imported: '已导入',
   uploadFailed: '壁纸读取失败',
-  shareMediaHint: '上传的图片 / 视频不会写进 JSON，换电脑后需要重新上传。',
+  shareMediaHint: '配置只保存在这台电脑的浏览器里，不会同步到其他设备。',
   secWallpaper: '动态壁纸',
   uploadImage: '上传图片',
   uploadVideo: '上传视频',
@@ -82,25 +82,11 @@ const zh = {
   accent: '主色',
   base: '底色',
   panel: '面板色',
-  followDefault: '跟随默认',
+  skinUnavailable: '皮肤设置不可用',
   secAlpha: '界面通透',
   surfaceAlpha: '面板不透明度',
   inputAlpha: '输入框不透明度',
   menuAlpha: '弹层不透明度',
-  secPreset: '配色预设',
-  presetDefault: '默认',
-  presetMidnight: '午夜',
-  presetOcean: '海洋',
-  presetForest: '森林',
-  presetRose: '樱粉',
-  presetIce: '冰川',
-  secShare: '配置保存与导入导出',
-  exportBtn: '复制配置',
-  importBtn: '导入配置',
-  importPlaceholder: '粘贴导出的 JSON…',
-  apply: '应用',
-  copied: '已复制',
-  invalid: '配置无效',
   hint: '壁纸铺在界面最底层，面板 / 输入框 / 弹层的不透明度可分别调。壁纸偏亮时把「遮罩暗度」调高一点，正文更清楚。想让正文压在图上也清楚、又不想把壁纸糊成一片，就调「界面磨砂」——它只模糊面板背后那一层。',
   wp_aurora: '极光流动',
   wp_midnight: '午夜星尘',
@@ -116,22 +102,14 @@ const en = {
   subtitle: 'Dynamic wallpaper · theme colour · transparency',
   toggle: 'Enabled',
   offHint: 'Off — the native look is restored.',
-  openPanel: 'Open Wallpaper Studio in the left sidebar',
+  openPanel: 'Open the full Wallpaper Studio panel',
   panelShort: 'Panel',
   closePanel: 'Back to conversation',
   enableWallpaper: 'Turn wallpaper on',
-  panelHint: 'Reopen it from the left sidebar at any time. Changes apply instantly and stay in this browser.',
-  save: 'Save',
-  saveConfig: 'Save config',
-  saveHint: 'Write the current config to this browser now; changes also auto-save',
-  saved: 'Saved',
-  saveFailed: 'Save failed',
+  panelHint: 'Find it under Settings → Installed plugins → Wallpaper Studio. Changes apply instantly and stay in this browser.',
   saveFailedDetail: 'Save failed: changes last only for this session. Check browser storage permission or free space.',
-  autoSaveOn: 'Auto-save is on',
-  savedAt: 'Saved',
-  imported: 'Imported',
   uploadFailed: 'Could not read the wallpaper',
-  shareMediaHint: 'Uploaded images / videos are not written into the JSON; upload them again on another computer.',
+  shareMediaHint: 'The configuration lives in this browser only; it is not synced to other devices.',
   secWallpaper: 'Wallpaper',
   uploadImage: 'Upload image',
   uploadVideo: 'Upload video',
@@ -158,25 +136,11 @@ const en = {
   accent: 'Accent',
   base: 'Base',
   panel: 'Panel',
-  followDefault: 'Follow default',
+  skinUnavailable: 'Skin settings unavailable',
   secAlpha: 'Transparency',
   surfaceAlpha: 'Panel opacity',
   inputAlpha: 'Input opacity',
   menuAlpha: 'Menu opacity',
-  secPreset: 'Colour presets',
-  presetDefault: 'Default',
-  presetMidnight: 'Midnight',
-  presetOcean: 'Ocean',
-  presetForest: 'Forest',
-  presetRose: 'Rose',
-  presetIce: 'Ice',
-  secShare: 'Save / export / import',
-  exportBtn: 'Copy config',
-  importBtn: 'Import config',
-  importPlaceholder: 'Paste the exported JSON…',
-  apply: 'Apply',
-  copied: 'Copied',
-  invalid: 'Invalid config',
   hint: 'The wallpaper sits behind the whole UI; panel, input and menu opacities are independent. Raise the scrim when the wallpaper is bright. Interface frost blurs only the layer behind panels, so the wallpaper itself stays sharp; 12-24px is a good start.',
   wp_aurora: 'Aurora',
   wp_midnight: 'Midnight dust',
@@ -187,7 +151,7 @@ const en = {
 };
 
 /* ======================================================================
- * 默认值 / 内置壁纸 / 配色预设
+ * 默认值 / 内置壁纸
  * ==================================================================== */
 
 const DEFAULT_SETTINGS = {
@@ -233,75 +197,6 @@ const BUILTIN = [
   },
 ];
 
-/** 配色预设：一次把主色 / 底色 / 面板色 / 透明度 / 内置壁纸配好。 */
-const PRESETS = {
-  default: { key: 'presetDefault' },
-  midnight: {
-    key: 'presetMidnight',
-    colors: { accent: '#679EFE', base: '#0D0F14', panel: '#1B1C1E' },
-    wallOpacity: 100,
-    blurPx: 2,
-    uiBlurPx: 20,
-    scrim: 42,
-    baseAlpha: 6,
-    surfaceAlpha: 72,
-    inputAlpha: 84,
-    menuAlpha: 90,
-    media: { kind: 'preset', preset: 'midnight' },
-  },
-  ocean: {
-    key: 'presetOcean',
-    colors: { accent: '#2EA3B0', base: '#061A22', panel: '#0E2A33' },
-    wallOpacity: 94,
-    blurPx: 3,
-    uiBlurPx: 20,
-    scrim: 34,
-    baseAlpha: 4,
-    surfaceAlpha: 68,
-    inputAlpha: 82,
-    menuAlpha: 88,
-    media: { kind: 'preset', preset: 'aurora' },
-  },
-  forest: {
-    key: 'presetForest',
-    colors: { accent: '#4F9E6A', base: '#08170F', panel: '#132A1D' },
-    wallOpacity: 96,
-    blurPx: 1,
-    uiBlurPx: 18,
-    scrim: 36,
-    baseAlpha: 4,
-    surfaceAlpha: 74,
-    inputAlpha: 86,
-    menuAlpha: 90,
-    media: { kind: 'preset', preset: 'forest' },
-  },
-  rose: {
-    key: 'presetRose',
-    colors: { accent: '#D96A96', base: '#FFF7FA', panel: '#FFFFFF' },
-    wallOpacity: 100,
-    blurPx: 1,
-    uiBlurPx: 14,
-    scrim: 26,
-    baseAlpha: 0,
-    surfaceAlpha: 80,
-    inputAlpha: 88,
-    menuAlpha: 92,
-    media: { kind: 'preset', preset: 'rose' },
-  },
-  ice: {
-    key: 'presetIce',
-    colors: { accent: '#4A86C8', base: '#F4F8FF', panel: '#FFFFFF' },
-    wallOpacity: 100,
-    blurPx: 2,
-    uiBlurPx: 14,
-    scrim: 22,
-    baseAlpha: 0,
-    surfaceAlpha: 78,
-    inputAlpha: 88,
-    menuAlpha: 92,
-    media: { kind: 'preset', preset: 'ice' },
-  },
-};
 
 /* ======================================================================
  * 小工具
@@ -518,7 +413,7 @@ function idbDelete(key) {
  * ==================================================================== */
 
 const SHEET = `
-#${LAYER_ID}{position:fixed;inset:-48px;z-index:-1;pointer-events:none;overflow:hidden;background-color:var(--dws-base-color,#111318);}
+#${LAYER_ID}{position:fixed;inset:-48px;z-index:0;pointer-events:none;overflow:hidden;background-color:var(--dws-base-color,#111318);}
 #${LAYER_ID}::before{content:"";position:absolute;inset:0;background-image:var(--dws-bg-image,none);background-position:center;background-repeat:var(--dws-repeat,no-repeat);background-size:var(--dws-fit,cover);opacity:var(--dws-wall-opacity,1);filter:blur(var(--dws-blur,0px));transition:opacity .22s ease,filter .22s ease,background-size .22s ease;}
 #${LAYER_ID}>video{display:none;}
 #${LAYER_ID}[data-video]>video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:var(--dws-wall-opacity,1);filter:blur(var(--dws-blur,0px));transition:opacity .22s ease,filter .22s ease;}
@@ -536,15 +431,30 @@ body[data-ds-dark-theme] #${LAYER_ID}::after,body[data-theme="dark"] #${LAYER_ID
 @keyframes dws-drift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
 @media (prefers-reduced-motion:reduce){#${LAYER_ID}::before{animation:none!important}}
 
-/* 壁纸生效时把宿主的整页底挖空，让最底层壁纸透出来 */
-html[data-dws-active] #root{background-color:transparent!important;}
+/* 壁纸生效时把宿主的整页底挖空，让壁纸透出来。
+ *
+ * 层级不用负 z-index：z-index:-1 的固定层在某些宿主 / 皮肤下会被背景填充压到
+ * 看不见（DOM 里有、一个像素都不显示）。改用「壁纸和 #root 都进定位层，靠 DOM
+ * 顺序决定前后」： #dws-bg 是 body 的第一个子节点，#root 在它后面，两者
+ * z-index 都是 0，于是 #root 天然画在壁纸之上；而挂到 body 的浮层（菜单、弹窗
+ * portal）也在 #root 之后，仍然在最上面。绝不使用 z-index:1，那会把 portal
+ * 压到应用底下。
+ * 壁纸层 pointer-events:none，抬高不会挡住任何交互。 */
+html[data-dws-active]{background:transparent!important;}
+html[data-dws-active] body{background-color:transparent!important;}
+html[data-dws-active] #root{position:relative;z-index:0;background-color:transparent!important;}
 html[data-dws-active][data-windows-titlebar] [class*="_frame"]{background:transparent!important;}
 html[data-dws-active][data-windows-titlebar] [class*="_frame"]::before{background:transparent!important;}
-/* 界面磨砂：只模糊「面板背后」那一层壁纸，壁纸本身保持清晰。宿主（DockKit /
-   dsh-client-ui-layout）把面板画在 [class*="_tabHost_"] / [class*="_sidebarCol"] /
+/* 界面磨砂：只模糊「面板背后」那一层壁纸，壁纸本身保持清晰。宿主（DockKit
+   / dsh-client-ui-layout）把面板画在 [class*="_tabHost_"] / [class*="_sidebarCol"] /
    [class*="_rightbarCol"] / [class*="_bottomRow"] 上，类名形态是 _tabHost_<hash>_<line>，
    取语义片段即可命中，不依赖 hash，宿主升级后依然有效。 */
 html[data-dws-active] :is([class*="_tabHost_"],[class*="_sidebarCol"],[class*="_rightbarCol"],[class*="_bottomRow"],[class*="_float_"]){-webkit-backdrop-filter:blur(var(--dws-ui-blur,0px));backdrop-filter:blur(var(--dws-ui-blur,0px));}
+/* 输入区并入同一档磨砂。之前漏了它，输入框和面板的模糊量因此对不上：
+   面板有 backdrop-filter、输入卡没有，视觉上就像「输入框更清楚」。
+   宿主里输入区带 _composer* / _inputScroll* 类名，皮肤把输入卡标成
+   [data-composer-card]，两套标法都命中，宿主换类名也不会漏。 */
+html[data-dws-active] :is([class*="_composer"],[class*="_input"],[data-composer-card],[data-input-scroll]){-webkit-backdrop-filter:blur(var(--dws-ui-blur,0px));backdrop-filter:blur(var(--dws-ui-blur,0px));}
 /* backdrop-filter 会让元素变成 position:fixed 后代的包含块，而浮窗面板（_float_）正是
    fixed 定位：只要某列/某面板里存在浮窗（_floatingCell_），就摘掉它的磨砂，
    免得浮窗被推到偏移位置。 */
@@ -586,14 +496,23 @@ html[data-dws-active] :is([class*="_tabHost_"],[class*="_sidebarCol"],[class*="_
 .dws-tile__none.is-on{outline:2px solid var(--dsw-alias-brand-primary,#4176e6);outline-offset:-2px;color:var(--dsw-alias-label-primary,inherit);}
 .dws-input{flex:1;height:28px;padding:0 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.28));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary,inherit);font-size:12px;outline:none;min-width:0;}
 .dws-input:focus{border-color:var(--dsw-alias-brand-primary,#4176e6);}
-.dws-color{width:34px;height:28px;padding:0;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.28));border-radius:8px;background:transparent;cursor:pointer;}
-.dws-hex{width:96px;height:28px;padding:0 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.28));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5a6070);font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;outline:none;}
 .dws-chips{display:flex;flex-wrap:wrap;gap:7px;}
 .dws-chip{height:26px;padding:0 10px;border-radius:7px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.26));background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-secondary,#5a6070);font-size:11px;cursor:pointer;}
 .dws-chip:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12));}
 .dws-note{font-size:11px;line-height:1.6;color:var(--dsw-alias-label-tertiary,#8b909a);}
 .dws-note--warn{color:var(--dsw-alias-state-error-primary,#d34a4a);}
+/* 内嵌的 Islands 皮肤设置页：去掉它自己的页面外壳，只留设置行 */
+.dws-settingsPage{display:flex;flex-direction:column;gap:18px;padding:4px 0 32px;}
+.dws-settingsPage .dws-card--bare{margin:0;}
+.dws-settingsPage .isl-settingsPage{max-width:none;padding:0;}
+.dws-settingsPage .isl-settingsPageHead{display:none;}
 .dws-files{display:flex;flex-wrap:wrap;gap:7px;}
+/* 当前壁纸的实时预览：和底层壁纸层用同一个 objectURL / 同一段渐变，
+   改设置时立刻能看到效果，不用切回主界面确认。 */
+.dws-preview{position:relative;width:100%;height:136px;border-radius:12px;overflow:hidden;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.24));background:var(--dsw-alias-bg-layer-3,#e9ebef);display:flex;align-items:center;justify-content:center;}
+.dws-preview__media{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background-size:cover;background-position:center;}
+.dws-preview__none{position:relative;font-size:11px;color:var(--dsw-alias-label-tertiary,#8b909a);}
+.dws-preview__tag{position:absolute;left:8px;bottom:8px;height:18px;padding:0 7px;border-radius:9px;display:inline-flex;align-items:center;font-size:10px;color:#fff;background:rgba(12,14,18,.52);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);}
 
 /* 左侧栏面板页：壁纸工作室 */
 .dws-page{display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto;background:var(--dsw-alias-bg-base,#f6f7f9);color:var(--dsw-alias-label-primary,inherit);-webkit-backdrop-filter:blur(16px) saturate(1.04);backdrop-filter:blur(16px) saturate(1.04);}
@@ -708,7 +627,53 @@ function modeTokens(settings, mode) {
     '--dsw-alias-button-info-fill': accent,
   };
 
-  return { base: base, tokens: tokens };
+  /* ---- 皮肤表面层：Islands ----
+   *
+   * 内嵌的 Islands 皮肤不走宿主的 alias 层，它自备一套 `--isl-canvas /
+   * --isl-surface*` 直接画背景：`body` 一条 `background-color: var(--isl-canvas)
+   * !important`，画布框、中心列、侧栏抽屉又各画一遍。整页因此是一块不透明
+   * 实色，把壁纸层整个盖住 —— 这就是「开了皮肤壁纸就没了」的原因。
+   *
+   * 关键点：这些 `--isl-*` 变量在皮肤样式表里没有任何一处 !important，而它自己
+   * 那几条 `background: var(--isl-canvas)` 是引用式的。所以只要在
+   * `body[data-islands-ui]` 上按当前透明度重算同名变量，皮肤自己的规则就自动
+   * 变成半透明 —— 不用逐条覆盖它的选择器。两层由此合成一条链路：
+   * 滑块 → `--isl-*` / `--dsw-alias-*` → 皮肤表面，壁纸从底下透出来。
+   *
+   * 顺带白拿一层：皮肤样式表把 `--dsw-alias-bg-base`、`--dsw-alias-bg-layer-1/2/3`、
+   * `--dsw-alias-bg-overlay` 等全指到 `var(--isl-surface)`（那个选择器比我们的
+   * `body` 更具体，会赢），于是它的 alias 令牌也跟着我们算出的半透明值走，天然一致。
+   *
+   * 关掉壁纸或卸载插件时整块 `#dws-tokens` 被删，皮肤立刻恢复原来的实色外观。
+   */
+  const islands = {
+    /* 画布：就是「主背景遮底」那一档，0% 时完全让开，壁纸整幅透出 */
+    '--isl-canvas': rgba(base, baseAlpha),
+    /* 浮岛表面：面板不透明度；越往里嵌的层越薄一点，避免层层叠加糊成实色 */
+    '--isl-surface': rgba(panel, sA),
+    '--isl-surface-muted': rgba(l2, sA * 0.92),
+    '--isl-surface-sunken': rgba(l3, sA * 0.84),
+  };
+
+  /* Islands 把宿主 alias 层整体重定向到它自己的 `var(--isl-surface)`（那个选择器
+     比我们的 `body` 更具体，会赢）。若不接管，输入框 / 弹层 / 代码块会全部塌成
+     同一个不透明度，「输入框不透明度」「弹层不透明度」这两个滑块等于失效。
+     这里在同等特异性的 `body[data-islands-ui]` 上再用 !important 铺一遍，把
+     三档各自的值还回去。 */
+  Object.keys(tokens).forEach(function (k) {
+    islands[k] = tokens[k];
+  });
+  islands['--dsw-alias-markdown-code-block'] = rgba(l3, sA * 0.9);
+  islands['--dsw-alias-markdown-code-block-banner'] = rgba(l3, sA * 0.9);
+  islands['--dsw-alias-menu-group-header-fill'] = rgba(l3, mA * 0.94);
+  islands['--dsw-alias-interactive-bg-hover-solid'] = rgba(l3, Math.min(1, sA * 0.92 + 0.06));
+  islands['--dsw-alias-button-floating-hover'] = rgba(l3, Math.min(1, sA * 0.92 + 0.06));
+  islands['--dsw-alias-settings-card-fill'] = rgba(l2, Math.min(1, sA * 0.6 + 0.22));
+  islands['--dsw-specific-selector'] = rgba(l3, sA * 0.9);
+  islands['--dsw-specific-tip'] = rgba(l3, sA * 0.9);
+  islands['--dsw-specific-sidebar-nav-item-active'] = rgba(l3, sA * 0.9);
+
+  return { base: base, tokens: tokens, islands: islands };
 }
 
 function decl(obj) {
@@ -717,6 +682,19 @@ function decl(obj) {
       return k + ':' + obj[k] + '!important';
     })
     .join(';');
+}
+
+/* Islands 只在它自己挂上 `data-islands-ui` 时才需要这套重算；平时这几条规则
+   匹配不到任何元素，等于不存在。暗色只覆盖它自己那组暗色变量名。 */
+function islandsCss(light, dark) {
+  return (
+    'body[data-islands-ui]{' +
+    decl(light.islands) +
+    '}\n' +
+    'body[data-islands-ui][data-ds-dark-theme]{' +
+    decl(dark.islands) +
+    '}\n'
+  );
 }
 
 function writeTokens(settings) {
@@ -740,7 +718,8 @@ function writeTokens(settings) {
     '}\n' +
     'body[data-ds-dark-theme]{--dws-base-color:' +
     dark.base +
-    '}\n';
+    '}\n' +
+    islandsCss(light, dark);
 }
 
 function stopVideo() {
@@ -1024,40 +1003,8 @@ function createController(store, opts) {
       }
       return this.patch({ media: { kind: 'none' } });
     },
-    applyPreset: function (id) {
-      const preset = PRESETS[id];
-      if (!preset || id === 'default') {
-        return commit(Object.assign({}, DEFAULT_SETTINGS, { enabled: store.get().enabled, media: { kind: 'none' } }));
-      }
-      const current = store.get();
-      return commit(
-        Object.assign({}, current, {
-          colors: Object.assign({}, preset.colors),
-          wallOpacity: preset.wallOpacity,
-          blurPx: preset.blurPx,
-          uiBlurPx: preset.uiBlurPx,
-          scrim: preset.scrim,
-          baseAlpha: preset.baseAlpha,
-          surfaceAlpha: preset.surfaceAlpha,
-          inputAlpha: preset.inputAlpha,
-          menuAlpha: preset.menuAlpha,
-          media: preset.media,
-        })
-      );
-    },
     reset: function () {
       return commit(Object.assign({}, DEFAULT_SETTINGS));
-    },
-    exportText: function () {
-      return JSON.stringify(store.get(), null, 2);
-    },
-    importText: function (text) {
-      try {
-        const parsed = JSON.parse(text);
-        return commit(parsed);
-      } catch (err) {
-        return null;
-      }
     },
   };
 }
@@ -1087,106 +1034,7 @@ function Slider(props) {
   );
 }
 
-function ColorRow(props) {
-  const value = props.value || '';
-  const fallback = props.fallback;
-  const shown = isHex(value) ? value : fallback;
-  const [draft, setDraft] = React.useState(shown);
-  React.useEffect(
-    function () {
-      setDraft(shown);
-    },
-    [shown]
-  );
-  return h(
-    'div',
-    { className: 'dws-row' },
-    h('span', { className: 'dws-label' }, props.label),
-    h('input', {
-      className: 'dws-color',
-      type: 'color',
-      value: shown,
-      onChange: function (e) {
-        props.onChange(e.target.value.toUpperCase());
-      },
-    }),
-    h('input', {
-      className: 'dws-hex',
-      type: 'text',
-      spellCheck: false,
-      value: draft,
-      placeholder: props.followDefault,
-      onChange: function (e) {
-        const v = e.target.value;
-        setDraft(v);
-        if (isHex(v)) props.onChange('#' + v.replace(/^#/, '').toUpperCase());
-      },
-      onBlur: function () {
-        setDraft(isHex(value) ? value : '');
-      },
-    }),
-    h(
-      'button',
-      {
-        type: 'button',
-        className: 'dws-btn dws-btn--ghost',
-        title: props.followDefault,
-        onClick: function () {
-          props.onChange('');
-        },
-      },
-      props.followDefault
-    )
-  );
-}
-
-function formatClock(ts) {
-  try {
-    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  } catch (err) {
-    return '';
-  }
-}
-
-/* 显式保存：把当前配置立刻写进 localStorage，并把成败告诉用户。
-   平时每次改动仍会自动保存；这个按钮用于确认 / 重试，也是「保存失败」的唯一出口。 */
-function SaveButton(props) {
-  const t = props.t;
-  const controller = props.controller;
-  const [result, setResult] = React.useState('');
-  const timer = React.useRef(null);
-  const onClick = function (e) {
-    if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-    let ok = false;
-    try {
-      ok = controller.save();
-    } catch (err) {
-      ok = false;
-    }
-    setResult(ok ? t('saved') : t('saveFailed'));
-    if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(function () {
-      setResult('');
-    }, 2200);
-  };
-  React.useEffect(function () {
-    return function () {
-      if (timer.current) window.clearTimeout(timer.current);
-    };
-  }, []);
-  return h(
-    'button',
-    {
-      type: 'button',
-      className: props.compact ? 'dws-btn dws-btn--ghost' : props.primary ? 'dws-btn dws-btn--primary' : 'dws-btn',
-      title: t('saveHint'),
-      onClick: onClick,
-    },
-    result || (props.compact ? t('save') : t('saveConfig'))
-  );
-}
-
-/* 自动保存状态：顶部卡片与面板里都能看到，保存失败时红字提示。 */
+/* 只在自动保存失败时说一句：正常情况下这里什么都不渲染，避免界面上堆状态文案。 */
 function SaveStatus(props) {
   const t = props.t;
   const controller = props.controller;
@@ -1194,8 +1042,131 @@ function SaveStatus(props) {
   if (save && save.ok === false) {
     return h('span', { className: 'dws-note dws-note--warn' }, t('saveFailedDetail'));
   }
-  if (!save || !save.at) return h('span', { className: 'dws-note' }, t('autoSaveOn'));
-  return h('span', { className: 'dws-note' }, t('savedAt') + ' · ' + formatClock(save.at));
+  return null;
+}
+
+/* 当前壁纸的实时缩略图：内置动态壁纸复用同一段渐变，上传素材复用底层壁纸层
+   已经建好的 objectURL（同 blobId 只建一次，见 mediaUrlFor），改完设置当场见效。 */
+function WallpaperPreview(props) {
+  const t = props.t;
+  const media = props.media || { kind: 'none' };
+  const kind = media.kind;
+  const blobId = media.blobId || '';
+  const mediaUrl = kind === 'url' ? String(media.url || '') : '';
+  const [src, setSrc] = React.useState('');
+
+  React.useEffect(
+    function () {
+      let alive = true;
+      if (kind === 'url') {
+        setSrc(mediaUrl);
+        return function () {
+          alive = false;
+        };
+      }
+      if (kind !== 'upload') {
+        setSrc('');
+        return function () {
+          alive = false;
+        };
+      }
+      mediaUrlFor(props.settings).then(function (url) {
+        if (alive) setSrc(url || '');
+      });
+      return function () {
+        alive = false;
+      };
+    },
+    [kind, blobId, mediaUrl]
+  );
+
+  const preset =
+    kind === 'preset'
+      ? BUILTIN.filter(function (w) {
+          return w.id === media.preset;
+        })[0]
+      : null;
+  const isVideo = media.mediaType === 'video';
+  const tag = h(
+    'div',
+    { className: 'dws-preview__tag' },
+    kind === 'preset'
+      ? t('builtin')
+      : kind === 'upload'
+      ? isVideo
+        ? t('uploadVideo')
+        : t('uploadImage')
+      : kind === 'url'
+      ? 'URL'
+      : t('none')
+  );
+
+  if (kind === 'preset' && preset) {
+    return h(
+      'div',
+      { className: 'dws-preview' },
+      h('div', { className: 'dws-preview__media', style: { backgroundImage: preset.swatch } }),
+      tag
+    );
+  }
+  if (kind === 'none') {
+    return h('div', { className: 'dws-preview' }, h('span', { className: 'dws-preview__none' }, t('none')));
+  }
+  if (!src) {
+    return h('div', { className: 'dws-preview' }, h('span', { className: 'dws-preview__none' }, t('loading')));
+  }
+  if (isVideo) {
+    return h(
+      'div',
+      { className: 'dws-preview' },
+      h('video', {
+        className: 'dws-preview__media',
+        src: src,
+        muted: true,
+        loop: true,
+        autoPlay: true,
+        playsInline: true,
+        'aria-hidden': 'true',
+      }),
+      tag
+    );
+  }
+  return h(
+    'div',
+    { className: 'dws-preview' },
+    h('div', { className: 'dws-preview__media', style: { backgroundImage: 'url("' + escapeUrl(src) + '")' } }),
+    tag
+  );
+}
+
+/* 错误边界：内嵌的皮肤设置页和卡片是两套独立代码，任何一边抛错都不该让
+ * 整张设置卡片从宿主页面上消失（React 里子树抛错会连父树一起卸载）。 */
+class Boundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error: error };
+  }
+
+  componentDidCatch(error) {
+    if (typeof console !== 'undefined') {
+      console.warn('[dsh-wallpaper-studio] section failed', error);
+    }
+  }
+
+  render() {
+    if (this.state.error) {
+      return h(
+        'div',
+        { className: 'dws-note dws-note--warn' },
+        (this.props.label || 'section') + ': ' + String(this.state.error && this.state.error.message)
+      );
+    }
+    return this.props.children;
+  }
 }
 
 function WallpaperNone(props) {
@@ -1250,7 +1221,6 @@ function SettingsCard(props) {
   const [open, setOpen] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [url, setUrl] = React.useState('');
-  const [importText, setImportText] = React.useState('');
   const [flash, setFlash] = React.useState(null);
   const flashTimer = React.useRef(null);
 
@@ -1259,7 +1229,7 @@ function SettingsCard(props) {
   };
 
   const flashMsg = function (msg, bad, where) {
-    setFlash({ text: msg, bad: bad === true, where: where || 'share' });
+    setFlash({ text: msg, bad: bad === true, where: where || 'wallpaper' });
     if (flashTimer.current) window.clearTimeout(flashTimer.current);
     flashTimer.current = window.setTimeout(function () {
       setFlash(null);
@@ -1330,7 +1300,6 @@ function SettingsCard(props) {
       h(
         'div',
         { className: 'dws-head__right' },
-        h(SaveButton, { t: t, controller: controller, compact: true }),
         props.canOpenPanel && typeof props.openPanel === 'function'
           ? h(
               'button',
@@ -1384,6 +1353,7 @@ function SettingsCard(props) {
                 (busy ? t('loading') : t('current') + '：' + currentName).slice(0, 60)
               )
             ),
+            h(WallpaperPreview, { t: t, media: media, settings: state }),
             h(
               'div',
               { className: 'dws-tiles' },
@@ -1544,32 +1514,14 @@ function SettingsCard(props) {
             )
           ),
 
-          /* ---- 主题色 ---- */
+          /* ---- 主题：浮岛皮肤的主题（强调色），不再是壁纸自己的三个取色器 ---- */
           h(
             'div',
             { className: 'dws-sec' },
             h('span', { className: 'dws-sec__title' }, t('secColor')),
-            h(ColorRow, {
-              label: t('accent'),
-              value: state.colors.accent,
-              fallback: '#4176E6',
-              followDefault: t('followDefault'),
-              onChange: function (v) { patch({ colors: { accent: v } }); },
-            }),
-            h(ColorRow, {
-              label: t('base'),
-              value: state.colors.base,
-              fallback: '#FFFFFF',
-              followDefault: t('followDefault'),
-              onChange: function (v) { patch({ colors: { base: v } }); },
-            }),
-            h(ColorRow, {
-              label: t('panel'),
-              value: state.colors.panel,
-              fallback: '#FFFFFF',
-              followDefault: t('followDefault'),
-              onChange: function (v) { patch({ colors: { panel: v } }); },
-            })
+            props.accentPicker && typeof props.accentPicker === 'function'
+              ? h(Boundary, { label: 'Theme' }, h(props.accentPicker))
+              : h('div', { className: 'dws-note' }, t('skinUnavailable'))
           ),
 
           /* ---- 透明度 ---- */
@@ -1600,59 +1552,13 @@ function SettingsCard(props) {
             })
           ),
 
-          /* ---- 预设 ---- */
+          /* ---- 恢复默认 + 说明 ---- */
           h(
             'div',
             { className: 'dws-sec' },
-            h('span', { className: 'dws-sec__title' }, t('secPreset')),
-            h(
-              'div',
-              { className: 'dws-chips' },
-              Object.keys(PRESETS).map(function (id) {
-                return h(
-                  'button',
-                  {
-                    type: 'button',
-                    key: id,
-                    className: 'dws-chip',
-                    onClick: function () {
-                      controller.applyPreset(id);
-                    },
-                  },
-                  t(PRESETS[id].key)
-                );
-              })
-            )
-          ),
-
-          /* ---- 导入导出 ---- */
-          h(
-            'div',
-            { className: 'dws-sec' },
-            h('span', { className: 'dws-sec__title' }, t('secShare')),
             h(
               'div',
               { className: 'dws-files' },
-              h(SaveButton, { t: t, controller: controller, primary: true }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dws-btn',
-                  onClick: function () {
-                    const text = controller.exportText();
-                    if (navigator.clipboard && navigator.clipboard.writeText) {
-                      navigator.clipboard.writeText(text).then(
-                        function () { flashMsg(t('copied'), false, 'share'); },
-                        function () { setImportText(text); }
-                      );
-                    } else {
-                      setImportText(text);
-                    }
-                  },
-                },
-                t('exportBtn')
-              ),
               h(
                 'button',
                 {
@@ -1664,44 +1570,7 @@ function SettingsCard(props) {
               )
             ),
             h(SaveStatus, { t: t, controller: controller }),
-            h('input', {
-              className: 'dws-input',
-              type: 'text',
-              spellCheck: false,
-              placeholder: t('importPlaceholder'),
-              value: importText,
-              onChange: function (e) { setImportText(e.target.value); },
-            }),
             h('span', { className: 'dws-note' }, t('shareMediaHint')),
-            h(
-              'div',
-              { className: 'dws-files' },
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dws-btn',
-                  disabled: importText.trim() === '',
-                  onClick: function () {
-                    const res = controller.importText(importText);
-                    if (res) {
-                      setImportText('');
-                      flashMsg(t('imported'), false, 'share');
-                    } else {
-                      flashMsg(t('invalid'), true, 'share');
-                    }
-                  },
-                },
-                t('apply')
-              ),
-              flash && flash.where === 'share'
-                ? h(
-                    'span',
-                    { className: 'dws-note' + (flash.bad ? ' dws-note--warn' : '') },
-                    flash.text
-                  )
-                : null
-            ),
             h('span', { className: 'dws-note' }, t('hint'))
           )
         )
@@ -1734,7 +1603,6 @@ function StudioPanel(props) {
         h(
           'div',
           { className: 'dws-hero__actions' },
-          h(SaveButton, { t: t, controller: controller, compact: true }),
           h(
             'button',
             { type: 'button', className: 'dws-btn dws-btn--ghost', onClick: close },
@@ -1786,17 +1654,61 @@ function StudioPanel(props) {
   );
 }
 
-/* 左侧栏面板行的图标：侧栏按 size 给出图标边长，用 currentColor 跟随主题。 */
-function WallpaperPanelIcon(props) {
-  return h(StudioGlyph, { size: props.size || 18 });
+/* 设置页：壁纸 + 皮肤两半在这一页里上下排开，宿主设置侧栏只有一个入口。
+ *
+ * 用工厂而不是普通组件：宿主渲染 `settings.section` 时只透传 `{ close }`，
+ * 其余 props 靠槽位 `inject` 注入 —— 那条链路一旦拿不到值，组件里读
+ * `props.t(...)` 就会 TypeError，React 直接把整块内容区卸载成空白。
+ * 这里改成闭包捕获 t / controller，组件本身不依赖任何注入值。
+ */
+function makeSettingsPage(deps) {
+  var t = deps.t;
+  var controller = deps.controller;
+  /* 传函数而不是值：皮肤在同一次 apply 里创建，可能比注册 slot 晚，
+     每次渲染重新取，皮肤生效后无需重建页面。 */
+  var readSkin = deps.skin;
+  var readPicker = deps.accentPicker;
+
+  return function SettingsPage() {
+    var picker = typeof readPicker === 'function' ? readPicker() : readPicker;
+    var card = h(SettingsCard, {
+      t: t,
+      controller: controller,
+      bare: true,
+      accentPicker: picker,
+    });
+    var skin = typeof readSkin === 'function' ? readSkin() : readSkin;
+    if (typeof skin !== 'function') return card;
+    return h(
+      'div',
+      { className: 'dws-settingsPage' },
+      card,
+      h(Boundary, { label: 'Islands' }, h(skin))
+    );
+  };
 }
 
 /* ======================================================================
  * 插件导出（闭包工厂的返回值 = 浏览器 fiber 的插件模块表）
  * ==================================================================== */
 
+/* 皮肤工厂：切片在构建时拼进同一作用域（见 build-client.mjs）。
+ * 惰性创建——直到 apply() 里才真正执行切片的模块级初始化，这样皮肤的任何一个
+ * 顶层动作出错都不会把壁纸一起带死（两边共用一个 fiber）。 */
+let skin = null;
+let skinError = null;
+function ensureSkin() {
+  if (skin !== null || skinError !== null) return skin;
+  try {
+    skin = __islandsSkinFactory(React, ReactDOM, primitives);
+  } catch (err) {
+    skinError = err;
+  }
+  return skin;
+}
+
 exports.name = PLUGIN_ID;
-exports.inject = ['slots', 'locale'];
+exports.inject = ['slots', 'locale', 'layout'];
 
 exports.apply = function apply(ctx) {
   ensureBaseStyle();
@@ -1822,12 +1734,48 @@ exports.apply = function apply(ctx) {
     }
   }
 
+  /* 内嵌的主题控件。取不到就返回 null，卡片改用一行提示文字，不至于整块塌掉。
+   * 皮肤工厂失败只可能是常量级错误，警告打一次就够（每次渲染都打会刷屏）。 */
+  var warnedSkin = false;
+  function skinPicker() {
+    var inst = ensureSkin();
+    if (inst && typeof inst.AccentPicker === 'function') return inst.AccentPicker;
+    if (!warnedSkin && skinError && typeof console !== 'undefined') {
+      warnedSkin = true;
+      console.warn('[dsh-wallpaper-studio] skin unavailable', skinError);
+    }
+    return null;
+  }
+
+  function skinPage() {
+    var inst = ensureSkin();
+    return inst && typeof inst.SettingsPage === 'function' ? inst.SettingsPage : null;
+  }
+
+  /* 合成后的设置页：闭包捕获 t / controller，组件不依赖宿主注入。 */
+  var SettingsPage = makeSettingsPage({
+    t: t,
+    controller: controller,
+    skin: skinPage,
+    accentPicker: skinPicker,
+  });
+
+  /* 底部「面板」入口：左侧栏那个独立图标已经收掉，改由卡头这个按钮打开整页面板。 */
   function openPanel() {
     try {
       var layout = layoutService();
       if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(PANEL_ID);
     } catch (err) {
       /* 主区面板还没注册时保持原状 */
+    }
+  }
+
+  function closePanel() {
+    try {
+      var layout = layoutService();
+      if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(null);
+    } catch (err) {
+      /* 无布局服务时保持面板打开 */
     }
   }
 
@@ -1849,6 +1797,21 @@ exports.apply = function apply(ctx) {
     },
     'dsh-wallpaper-studio:locale'
   );
+
+  /* 皮肤：样式表注入、宿主走查器、轨道 / 顶栏 / 钉住区 / 强调色、
+     兼容门与产量守卫。它和壁纸共用同一个插件 fiber，卸载时一起还原。 */
+  const skinInst = ensureSkin();
+  if (skinInst && typeof skinInst.apply === 'function') {
+    try {
+      skinInst.apply(ctx);
+    } catch (err) {
+      if (ctx.logger && typeof ctx.logger.warn === 'function') {
+        ctx.logger.warn('[dsh-wallpaper-studio] islands skin apply failed', err);
+      }
+    }
+  } else if (skinError && ctx.logger && typeof ctx.logger.warn === 'function') {
+    ctx.logger.warn('[dsh-wallpaper-studio] islands skin init failed', skinError);
+  }
 
   /* 主卡片：插件 → 已安装插件 → 本插件
    *
@@ -1882,6 +1845,8 @@ exports.apply = function apply(ctx) {
           var layout = layoutService();
           return {
             controller: controller,
+            /* 主题区块：浮岛皮肤的强调色选择器内嵌到这张卡里 */
+            accentPicker: skinPicker(),
             /* 只有宿主提供布局服务时才显示「在左侧栏打开」按钮 */
             canOpenPanel: !!(layout && typeof layout.selectPanel === 'function'),
             openPanel: openPanel,
@@ -1900,23 +1865,39 @@ exports.apply = function apply(ctx) {
   if (HAS_PLUGIN_MANAGER !== false) registerCardSlot('plugins.bundle.config', 'key', 0);
   if (HAS_PLUGIN_MANAGER !== true) registerCardSlot('settings.plugin.item', 'key', 100);
 
-  /* 左侧栏面板入口 + 对应的主区页面：同一个 controller、同一份 localStorage 设置。
-     槽位没被当前宿主声明时 inject 只等待，不会报错，也不会影响已有卡片。 */
-  ctx.slots.inject('sidebar.panellist', function () {
+  /* 设置侧栏唯一入口：壁纸 + 浮岛皮肤合在同一页。
+   * 皮肤自己的 `settings.section` 已在切片阶段摘掉，这里统一注册一次。
+   *
+   * label 传函数而不是字符串：宿主用 `resolveSlotLabel` 取值（是函数就调用），
+   * 传字符串会原样显示成键名；宿主 rows 的 getSnapshot 依赖 locale.revision，
+   * 切语言时这个函数会被重新求值。
+   *
+   * 不用 `inject`：宿主渲染 section 时只透传 `{ close }`，而这条链路任何一环
+   * 拿不到值时组件里的 `props.t(...)` 就会 TypeError，React 会把整块内容区卸载
+   * 成空白（曾经就是这么白屏的）。SettingsPage 由 makeSettingsPage 闭包捕获
+   * t / controller / 皮肤组件，不依赖任何注入值。 */
+  ctx.slots.inject('settings.section', function () {
     return ctx.slots.register(
       {
-        name: 'sidebar.panellist',
-        id: PANEL_ID,
-        order: 15,
+        name: 'settings.section',
+        id: NS,
+        order: 30,
         label: function () {
           return t('nav');
         },
         locale: NS,
       },
-      WallpaperPanelIcon
+      SettingsPage
     );
   });
+  ctx.slots.inject('settings.section.icon', function () {
+    return ctx.slots.register({ name: 'settings.section.icon', id: NS }, function SectionIcon(props) {
+      return h(StudioGlyph, { size: (props && props.size) || 16 });
+    });
+  });
 
+  /* 主区面板页面：左侧栏不再有独立入口，只由设置卡片的「面板」按钮打开。
+     仍注册 main 槽位（key 固定），这样打开时布局服务能把它渲染到主区。 */
   ctx.slots.inject('main', function () {
     return ctx.slots.register(
       {
@@ -1926,14 +1907,7 @@ exports.apply = function apply(ctx) {
         inject: function () {
           return {
             controller: controller,
-            close: function () {
-              try {
-                var layout = layoutService();
-                if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(null);
-              } catch (err) {
-                /* 无布局服务时保持面板打开 */
-              }
-            },
+            close: closePanel,
           };
         },
       },

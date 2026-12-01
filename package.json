@@ -1,6 +1,6 @@
 {
   "name": "dsh-wallpaper-studio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/xiaojiuop/dsh-wallpaper-studio.git"
@@ -9,7 +9,11 @@
   "bugs": {
     "url": "https://github.com/xiaojiuop/dsh-wallpaper-studio/issues"
   },
-  "description": "动态壁纸工作室 for DeepSeek Harness (DSH)：上传图片/视频做全屏动态壁纸，自定义主题色与多面透明度，附液态玻璃式设置卡片。Dynamic wallpaper + theme color + transparency studio for the DSH Web GUI / DSH Desktop.",
+  "description": "动态壁纸工作室 for DeepSeek Harness (DSH)：上传图片/视频做全屏动态壁纸，内置 Islands 浮岛皮肤，两半共用同一套主题色与透明度。Dynamic wallpaper + built-in Islands skin for the DSH Web GUI / DSH Desktop.",
+  "author": {
+    "name": "xiaojiuop",
+    "email": "3262853798@qq.com"
+  },
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -17,7 +21,8 @@
     "wallpaper",
     "theme",
     "background",
-    "transparency"
+    "transparency",
+    "skin"
   ],
   "license": "MIT",
   "type": "module",
@@ -55,14 +60,16 @@
       "inject": [
         "@deepseek-ai/dsh-client-runtime",
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-settings-plugins"
+        "@deepseek-ai/dsh-client-ui-settings-plugins",
+        "@deepseek-ai/dsh-client-ui-primitives"
       ]
     }
   },
   "scripts": {
     "build": "node scripts/build-client.mjs",
+    "sync-islands": "node scripts/sync-islands.mjs",
+    "selfcheck": "node scripts/selfcheck.cjs",
     "check": "node scripts/check-client-bundle.mjs",
-    "smoke": "node scripts/smoke.mjs",
-    "prepack": "node scripts/build-client.mjs && node scripts/check-client-bundle.mjs"
+    "smoke": "node scripts/smoke.mjs"
   }
 }

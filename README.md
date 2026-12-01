@@ -59,16 +59,20 @@ DSH 插件市场里「主题与外观」分类最热的壁纸插件是
   主面板全透时输入框仍能看清字，下拉菜单也不会变成水泥块。
 - 令牌层面生效，因此卡片、侧栏、气泡、菜单、输入条一起跟随，不用逐个写选择器。
 
+### 浮岛皮肤（内嵌）
+- 皮肤本体（Islands UI）已经**并进这个插件**，不再需要单独安装 `dsh-islands-ui`。
+  两者共用同一个插件、同一份 React、同一套 `--isl-*` 令牌：壁纸铺在浮岛画布下面，
+  侧栏、顶栏、输入卡、钉住会话区都是半透明的玻璃层，中间透出你的壁纸。
+- **调色入口只有一个**：设置 → 壁纸工作室。上半是壁纸（内置壁纸 / 上传 / 可见度 / 磨砂 /
+  遮罩 / 缩放），下半是皮肤（总开关、兼容状态、平滑光标、工作区图标）。
+- **强调色**由皮肤的色板提供，壁纸卡片里的「主题色」一栏直接内嵌它，
+  换色即时生效并写进 localStorage。
+
 ### 其他
-- **左侧栏「壁纸工作室」面板**：左侧栏多一个壁纸图标，点开就是一张全宽控制页，壁纸、效果、
-  主题色、透明度、预设、导入导出都在一屏；右上角「返回对话」一键回到聊天。壁纸关掉时面板里的
-  控件仍然可调，方便先配好再开。插件详情页的设置卡片头部也有一个面板按钮。
-- **6 套配色预设**：默认 / 午夜 / 海洋 / 森林 / 樱粉 / 冰川（一次配好主色 + 底色 + 面板色 +
-  透明度 + 内置壁纸）。
-- **配置导入导出**：一串 JSON 就能把整套外观发给别人。
+- **左侧栏「壁纸工作室」面板**：插件详情页卡片头部有一个面板按钮，点开是一张全宽控制页；
+  壁纸关掉时面板里的控件仍然可调，方便先配好再开。
 - **显式保存与保存状态**：面板头部和设置卡片有「保存」按钮，点击立即写入并显示「已保存」；
-  平时改动仍自动保存，写入失败会红字提示。导入成功提示改为「已导入」，并说明上传的壁纸素材
-  不会写进 JSON。
+  平时改动仍自动保存，写入失败会红字提示。
 
 ---
 
@@ -109,9 +113,9 @@ curl -b /tmp/cj "http://127.0.0.1:3080/plugins/??dsh-wallpaper-studio/client.js&
 
 **已在真实宿主上验证**（`@deepseek-ai/dsh@0.2.2-rc.1`，Linux + Node 22）：
 `dsh plugin --profile web add ./dsh-wallpaper-studio.tgz` 成功 → `--dump-config` 里出现本插件行 →
-启动图 74 项含 `dsh-wallpaper-studio` → bundle 约 0.2/71KB → 浏览器里壁纸层注入、`--dws-wall-opacity`
-生效、侧栏「壁纸工作室」按钮渲染、插件页「已安装插件」显示「运行中」，卡片里 7 个滑条 / 3 个取色器 /
-6 个预设 / 9 个 chip 全部到位，上传图片后壁纸层立刻变成 `blob:`，刷新后从 IndexedDB 自动恢复。
+启动图 74 项含 `dsh-wallpaper-studio` → 浏览器里壁纸层注入、`--dws-wall-opacity` 生效、
+设置侧栏出现「壁纸工作室」入口、插件页「已安装插件」显示「运行中」，卡片里 8 个滑条 / 3 个 chip
+全部到位，上传图片后壁纸层立刻变成 `blob:`，刷新后从 IndexedDB 自动恢复。
 
 页面若卡在 loading：DSH 的 boot 是 all-or-nothing，`assertEntriesActive()` 会把「哪个 entry、
 为什么没 ACTIVE」直接列在页面上。本插件只依赖 `slots` 与 `locale` 两个核心服务，
@@ -135,10 +139,11 @@ curl -b /tmp/cj "http://127.0.0.1:3080/plugins/??dsh-wallpaper-studio/client.js&
 | | 遮罩暗度 | 壁纸上的可读性面纱；浅色模式是白纱、深色模式是暗纱 |
 | | 主背景遮底 | 整页画布的遮盖度；0% = 壁纸完全露出来 |
 | | 缩放方式 | 填充 / 适应 / 平铺 |
-| 主题色 | 主色 / 底色 / 面板色 | 取色器或直接输 HEX；「跟随默认」清空该角色 |
+| 界面磨砂 | 模糊面板背后那层壁纸 | 0–40px；输入卡与面板共用同一档值 |
+| 主题色 | 强调色板（皮肤提供） | 6 色可选，选中即写 localStorage |
 | 界面通透 | 面板 / 输入框 / 弹层 | 三档独立不透明度 |
-| 配色预设 | 6 个 chip | 一次覆盖颜色 + 透明度 + 内置壁纸，之后还能继续微调 |
-| 导入导出 | 复制配置 / 粘贴应用 / 恢复默认 | 配置就是一段 JSON |
+| 恢复默认 | 一个按钮 | 整份设置回到出厂值 |
+| 浮岛皮肤 | 总开关 / 兼容状态 / 平滑光标 / 工作区图标 | 皮肤自己的设置，和壁纸共用这一页 |
 
 所有改动**即时生效并自动保存**；面板头部和设置卡片另有「保存」按钮，点击立即写入并显示「已保存」，
 写入失败（隐私模式 / 配额满）会红字提示，不会静默丢配置。关掉插件（或卸载）会把界面完整还原成原生外观。
@@ -159,28 +164,38 @@ curl -b /tmp/cj "http://127.0.0.1:3080/plugins/??dsh-wallpaper-studio/client.js&
   } });
   ```
 
-  外置的平台模块（本项目只用 `react`）通过注入的 `require` 解析；缺了这层外壳，
+  外置的平台模块通过注入的 `require` 解析（`react`、`react-dom`、
+  `@deepseek-ai/dsh-client-ui-primitives` 的图标集）；缺了这层外壳，
   构建和下载都正常，**只有启动会失败**（`loaded without registering …`）。
-- 工厂返回值就是浏览器 fiber 的插件模块表：`{ name, inject: ['slots','locale'], apply }`。
+- 工厂返回值就是浏览器 fiber 的插件模块表：`{ name, inject: ['slots','locale','layout'], apply }`。
 - 槽位只用**增量**槽位：`plugins.bundle.config`（0.2.x 插件页里本包的配置区，key = 包名；旧版宿主自动
   换成 `settings.plugin.item`，按启动图里有没有 `dsh-client-ui-plugin-manager` 决定，靠 `locale` 取文案）、
-  `sidebar.panellist`（左侧栏面板入口，id = `wallpaper-studio`）
-  与 `main`（同一 id 的主区页面）。不注册 / 不替换 `root` / `sidebar` / `rightbar` / `conversation`，
-  所以永远不会把别人的界面顶掉；宿主没声明这两个槽位时 `slots.inject` 只是静默等待。
+  `settings.section`（设置侧栏唯一入口，壁纸 + 皮肤合在同一页）与 `main`（key = `wallpaper-studio`
+  的主区控制页）。不注册 / 不替换 `root` / `sidebar` / `rightbar` / `conversation`，
+  所以永远不会把别人的界面顶掉；宿主没声明这些槽位时 `slots.inject` 只是静默等待。
+- 皮肤（`src/islands/client-slice.js`）是构建期生成的，不要手改：它由
+  `scripts/sync-islands.mjs` 从 `dsh-islands-ui` 切出、`scripts/build-client.mjs` 拼进同一个工厂。
+  上游皮肤更新时重跑这两个脚本即可。
 
 ### 5.2 壁纸怎么铺到「最底层」
 ```
 body
- ├─ #dws-bg          position:fixed; inset:-48px; z-index:-1; pointer-events:none
+ ├─ #dws-bg          position:fixed; inset:-48px; z-index:0; pointer-events:none
  │   ├─ ::before     壁纸（图片 / 渐变），opacity = --dws-wall-opacity，filter = blur(--dws-blur)
  │   ├─ <video>      视频壁纸（muted / loop / playsinline / object-fit:cover）
  │   └─ ::after      可读性面纱 rgba(… , --dws-scrim)
+ ├─ 浮岛画布          皮肤用 --isl-canvas / --isl-surface 画，值由壁纸的透明度反算，因此是半透明的
  └─ #root            宿主界面（背景被令牌调成半透明，于是壁纸透上来）
 ```
-`z-index:-1` 让它画在 body 背景之上、所有内容之下；`inset:-48px` 给模糊滤镜留出出血边，
-避免边缘出现透明缝。`html[data-dws-active]` 时把 `#root` 的实底挖空
-（并对 Windows 桌面版的 `[data-windows-titlebar]` 外框做同样的 punch-out），
+`z-index:0` 让它画在 body 背景之上、`#root` 之下（`#root` 同时被设成 `position:relative;z-index:0`，
+靠后的元素赢）；`inset:-48px` 给模糊滤镜留出出血边，避免边缘出现透明缝。`html[data-dws-active]` 时把
+`#root` 的实底挖空（并对 Windows 桌面版的 `[data-windows-titlebar]` 外框做同样的 punch-out），
 否则桌面端会有一层不透明外框挡住壁纸。
+
+皮肤那一半的 `--isl-canvas` / `--isl-surface` / `--isl-surface-muted` / `--isl-surface-sunken`
+由 `modeTokens()` 按当前的「主背景遮底」和「面板不透明度」重算，全部带 `!important` 写在
+`body[data-islands-ui]` 上。Islands 自己的规则是引用这些变量画背景的，所以只要改变量，
+它的画布、抽屉、卡片会一起变半透明——不用逐条覆盖它的选择器。
 
 ### 5.3 透明度走设计令牌，不走私有类名
 写入两张表，都只针对 alias 令牌，带 `!important` 以免和宿主主题表互相打架：
@@ -221,7 +236,7 @@ body[data-ds-dark-theme], body[data-theme="dark"], html[data-theme="dark"] body 
 - **同类插件冲突**：`dsh-ui-appearance`、`dsh-any-background`、`dsh-wallpaper-bg` 这类外观插件
   也在写同一批令牌，同时启用会互相覆盖 —— **同类只留一个**。
 - **深色模式取值**：三档不透明度对两种模式共用一套数值，颜色则分模式各一份；
-  如果某套配色在深色下偏灰，用「配色预设 → 午夜」这类深色向预设起步更省事。
+  如果某套配色在深色下偏灰，换成深色向的强调色起步更省事。
 
 ---
 
@@ -237,14 +252,19 @@ dsh-wallpaper-studio/
 │  └─ zh.json
 ├─ lib/
 │  ├─ index.js             # Host 半（导出 name / apply，故意保持最小）
-│  └─ client.js            # 浏览器半（构建产物：banner + 闭包工厂 + footer）
-├─ src/client.js           # 浏览器半源码（改这个）
+│  └─ client.js            # 浏览器半（构建产物：banner + 皮肤切片 + 壁纸正文 + footer）
+├─ src/
+│  ├─ client.js            # 壁纸源码（改这个）
+│  └─ islands/
+│     └─ client-slice.js   # 浮岛皮肤切片（⚠️ 生成文件，由 sync-islands.mjs 产出）
 ├─ scripts/
-│  ├─ build-client.mjs     # 零依赖：banner/intro/footer 拼装
-│  ├─ check-client-bundle.mjs  # 发布前静态校验（21 项）
-│  └─ smoke.mjs            # 免宿主冒烟（16 项）
-├─ release/                # 发布用物料：npm / GitHub Release / 市场 PR 脚本
-├─ assets/icon-180.png     # 180×180，市场列表卡片用（市场只收 GitHub 上的位图）
+│  ├─ sync-islands.mjs     # 从 dsh-islands-ui 切出皮肤、删掉模型选择器
+│  ├─ build-client.mjs     # 零依赖：banner + 切片 + 正文 + footer 拼装
+│  ├─ check-client-bundle.mjs  # 发布前静态校验
+│  ├─ selfcheck.cjs        # 带 DOM 桩的自检（20 项）
+│  └─ smoke.mjs            # 免宿主冒烟（28 项）
+├─ release/                # （仅仓库）发布物料：npm / GitHub Release / 市场 PR 脚本
+├─ assets/icon-180.png     # （仅仓库）180×180，市场列表卡片用（市场只收 GitHub 上的位图）
 └─ LICENSE                 # MIT
 ```
 
@@ -254,21 +274,27 @@ dsh-wallpaper-studio/
 ## 8. 开发
 
 ```bash
-npm run build    # src/client.js → lib/client.js
-npm run check    # 契约/产物静态校验（21 项）
-npm run smoke    # 工厂注册、模块表、槽位注册、保存状态、词典键位、卸载清理（25 项）
+npm run build    # src/client.js + 皮肤切片 → lib/client.js
+npm run check    # 契约/产物静态校验
+npm run selfcheck # 带 DOM 桩跑一次 apply()，断言令牌与样式表产出（20 项）
+npm run smoke    # 工厂注册、模块表、槽位注册、保存状态、词典键位、卸载清理（28 项）
 
 # 没有 npm 的机器（比如只装了 DSH 桌面版）直接让 node 跑同一批脚本：
-node scripts/build-client.mjs && node scripts/check-client-bundle.mjs && node scripts/smoke.mjs
+node scripts/build-client.mjs && node scripts/check-client-bundle.mjs \
+  && node scripts/selfcheck.cjs && node scripts/smoke.mjs
 ```
 
-`build-client.mjs` 是幂等的：同一份 `src/client.js` 反复构建，产出的 `lib/client.js` 字节完全一致，
+皮肤更新时（只在 `dsh-islands-ui` 上游变了才需要）先跑 `node scripts/sync-islands.mjs`，
+再 `node scripts/build-client.mjs`。`sync-islands.mjs` 依赖
+`../dsh-islands-ui/client.js`，那个包不在就得先把上游包解出来再指 `--source`。
+
+`build-client.mjs` 是幂等的：同一份输入反复构建，产出的 `lib/client.js` 字节完全一致，
 所以 `lib/client.js` 直接进版本库、不需要在安装时现场构建。
 
 ### 发布
 
-发布流程（npm 公共包 + GitHub Release 附件 + 插件市场 PR）见 [`release/RELEASE.md`](release/RELEASE.md)，
-三个脚本都在 `release/` 下，全部可重复执行、失败可重试。
+发布流程（npm 公共包 + GitHub Release 附件 + 插件市场 PR）见仓库里的 `release/RELEASE.md`，
+三个脚本都在 `release/` 下，全部可重复执行、失败可重试。这两个目录不进 npm 包。
 
 改完 `src/client.js` 后 `npm run build` → 刷新页面即可（本地 link 安装时不需要重新 `plugin add`；
 改了 `dsh.client.inject` / `immediately` 这类清单字段才要重启宿主）。
@@ -292,6 +318,20 @@ MIT License.
 
 ## 变更记录
 
+- **0.3.0** — 合并 `dsh-islands-ui` 浮岛皮肤进本插件，一个包同时提供动态壁纸和浮岛玻璃皮肤。
+  `scripts/sync-islands.mjs` 把上游皮肤切片（剥掉 `__ModuleLoader__` 外壳、剥掉模型选择器及其 CSS /
+  槽位注入 / 快捷键 / 设置开关 / 文案），`scripts/build-client.mjs` 再把它拼进同一个惰性闭包工厂，
+  两半共用同一个 `ctx`、同一份 `react`、同一套 `--isl-*` 令牌。壁纸画在浮岛画布下面，
+  侧栏 / 顶栏 / 输入卡 / 钉住会话区随之变半透明。
+  设置入口收敛为一个：注册 `settings.section`（id = 包名，`label` 传函数，否则宿主
+  `resolveSlotLabel` 会把字符串当键名直接显示成 `wallpaperStudio`），页面上半是壁纸、下半是皮肤；
+  皮肤的 `settings.section` 与 `settings.section.icon` 注册在切片阶段摘掉。
+  移除：模型选择器与推理等级弹层、壁纸自带的 6 套配色预设（`PRESETS` / `applyPreset` / 六个文案键）、
+  三个自由取色器（改由皮肤强调色板提供）、配置导入导出、`sidebar.panellist` 侧栏入口。
+  修复：整页设置曾被塞进卡片的 React 子树，皮肤任一钩子抛错会连父组件一起卸载导致白屏 ——
+  改回宿主 section 渲染并加错误边界；输入框缺 `backdrop-filter`，与面板磨砂对不上 —— 并入同一档；
+  `dsh.client.inject` 补 `@deepseek-ai/dsh-client-ui-primitives`（皮肤图标集来自它）。
+  `scripts/selfcheck.cjs` 20 项、`scripts/smoke.mjs` 28 项。
 - **0.2.0** — 新增左侧栏「壁纸工作室」面板：`sidebar.panellist` 入口（id `wallpaper-studio`）+
   `main` 同 id 全宽控制页，壁纸 / 效果 / 主题色 / 透明度 / 预设 / 配置保存与导入导出都在一屏；
   壁纸关闭时仍可调参数，顶部横幅一键启用，「返回对话」回到聊天。插件详情页卡片头增加「面板」按钮，

@@ -64,9 +64,10 @@ assert(
 assert(/return module\.exports; \} \}\);/.test(bundle.trimEnd()), 'bundle 以 footer 结束');
 assert(/var module = \{ exports: \{\} \}; var exports = module\.exports;/.test(bundle), 'bundle 含 intro（module/exports）');
 
-const aiRequires = [...bundle.matchAll(/require\((['"])(@deepseek-ai\/[^'"]+)\1\)/g)].map((m) => m[2]);
-assert(aiRequires.length === 0, 'bundle 内无 @deepseek-ai/* 值导入（纯 react 依赖）');
-
+/* 平台白名单：这些是宿主浏览器模块表（platform seed）里的模块，闭包工厂的
+   require 能解析到。合并 Islands 之后 bundle 需要 @deepseek-ai/dsh-client-ui-primitives
+   的图标集，所以「不许 import 任何 @deepseek-ai/*」这条旧断言已经不成立 ——
+   正确的边界是「只许 require 白名单里的」，下面那条断言已经覆盖。 */
 const requires = [...bundle.matchAll(/require\((['"])([^'"]+)\1\)/g)].map((m) => m[2]);
 const platformAllowed = new Set([
   'react',
@@ -83,6 +84,19 @@ const platformAllowed = new Set([
 ]);
 const outside = requires.filter((r) => !platformAllowed.has(r));
 assert(outside.length === 0, 'bundle 只 require 平台白名单模块（实际：' + (requires.join(', ') || 'none') + '）');
+
+/* dsh.client.inject 必须覆盖 bundle 里实际用到的每个平台模块，否则宿主不会
+   在加载本插件前把它们放进模块表，运行时会 undefined。 */
+const injected = new Set(pkg.dsh?.client?.inject ?? []);
+const missingInject = [...new Set(requires)].filter((r) => {
+  /* react 家族由 runtime 提供；其余 @deepseek-ai 包必须逐条声明。 */
+  if (!r.startsWith('@deepseek-ai/')) return false;
+  return ![...injected].some((entry) => r === entry || r.startsWith(entry + '/'));
+});
+assert(
+  missingInject.length === 0,
+  'dsh.client.inject 覆盖 bundle 用到的平台包（缺：' + (missingInject.join(', ') || '无') + '）',
+);
 
 const iconOk = existsSync(resolve(ROOT, 'icon.png'));
 assert(iconOk, 'icon.png 存在');
