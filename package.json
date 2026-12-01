@@ -9,7 +9,7 @@
   "bugs": {
     "url": "https://github.com/xiaojiuop/dsh-wallpaper-studio/issues"
   },
-  "description": "动态壁纸工作室 for DeepSeek Harness (DSH)：上传图片/视频做全屏动态壁纸，内置 Islands 浮岛皮肤，两半共用同一套主题色与透明度。Dynamic wallpaper + built-in Islands skin for the DSH Web GUI / DSH Desktop.",
+  "description": "动态壁纸 for DeepSeek Harness (DSH)：上传图片/视频做全屏壁纸，内置 Islands 浮岛皮肤，共用同一套主题色与透明度。Dynamic wallpaper + built-in Islands skin for the DSH Web GUI / DSH Desktop.",
   "author": {
     "name": "xiaojiuop",
     "email": "3262853798@qq.com"
