@@ -1,0 +1,86 @@
+{
+  "name": "dsh-wallpaper-studio",
+  "version": "0.4.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaojiuop/dsh-wallpaper-studio.git"
+  },
+  "homepage": "https://github.com/xiaojiuop/dsh-wallpaper-studio#readme",
+  "bugs": {
+    "url": "https://github.com/xiaojiuop/dsh-wallpaper-studio/issues"
+  },
+  "description": "动态壁纸 for DeepSeek Harness (DSH)：上传图片/视频做全屏壁纸，用进度条 + 输入框调背景效果与面板透明度。Dynamic wallpaper for the DSH Web GUI / DSH Desktop.",
+  "author": {
+    "name": "xiaojiuop",
+    "email": "3262853798@qq.com"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "wallpaper",
+    "background",
+    "transparency",
+    "theme",
+    "dynamic-wallpaper"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "./icon.png",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "icon.png",
+    "locale/*.json",
+    "docs",
+    "src",
+    "scripts",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings-plugins"
+      ]
+    },
+    "engines": {
+      "dsh": ">=0.2.0"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "selfcheck": "node scripts/selfcheck.cjs",
+    "check": "node scripts/check-client-bundle.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "progress": "node scripts/progress-check.cjs",
+    "test": "node scripts/build-client.mjs && node scripts/check-client-bundle.mjs && node scripts/selfcheck.cjs && node scripts/smoke.mjs && node scripts/progress-check.cjs",
+    "pack:tgz": "npm pack",
+    "prepublishOnly": "npm run test"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

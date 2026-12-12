@@ -1,0 +1,98 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: '同时发布到 npm（需要仓库 Secrets 里配置 NPM_TOKEN）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: 自检
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 构建 + 全量自检
+        run: npm test
+
+  release:
+    name: 打包并发布 Release
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: 读取版本号
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 构建
+        run: npm run build
+
+      - name: 打包 tgz
+        id: pack
+        run: |
+          npm pack --silent
+          TARBALL=$(ls -1 dsh-wallpaper-studio-*.tgz | head -n1)
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
+          echo "打包产物：$TARBALL"
+
+      - name: 校验 tgz 内容
+        run: |
+          tar -tzf "${{ steps.pack.outputs.tarball }}" | sort
+          for f in package/lib/index.js package/lib/client.js package/cordis.patch.yml \
+                   package/icon.png package/locale/zh.json package/locale/en.json \
+                   package/docs/DETAIL.md package/docs/DETAIL.zh.md package/README.md; do
+            tar -tzf "${{ steps.pack.outputs.tarball }}" | grep -qx "$f" || { echo "缺少 $f"; exit 1; }
+          done
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: v${{ steps.meta.outputs.version }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.meta.outputs.tag }}
+          files: ${{ steps.pack.outputs.tarball }}
+          generate_release_notes: true
+          body: |
+            动态壁纸插件 v${{ steps.meta.outputs.version }}。
+
+            ```bash
+            # npm
+            dsh plugin --profile web add dsh-wallpaper-studio
+
+            # GitHub 直装
+            dsh plugin --profile web add github:xiaojiuop/dsh-wallpaper-studio
+
+            # 离线 tgz
+            dsh plugin --profile web add ./${{ steps.pack.outputs.tarball }}
+            ```
+
+            装完重启宿主。详细说明见仓库 README。
+
+      - name: 发布到 npm
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "未配置 NPM_TOKEN，跳过 npm 发布"
+            exit 0
+          fi
+          npm publish --provenance --access public

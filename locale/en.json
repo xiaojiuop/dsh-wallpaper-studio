@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Dynamic wallpaper",
+    "description": "Sets an image, video, or built-in gradient as the whole interface background, with progress-bar and numeric controls for background effects and panel transparency.",
+    "detail": "docs/DETAIL.md"
+  }
+}
