@@ -47,6 +47,7 @@
     "cordis.patch.yml",
     "icon.png",
     "locale/*.json",
+    "assets",
     "docs",
     "src",
     "scripts",
