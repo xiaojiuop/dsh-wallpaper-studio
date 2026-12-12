@@ -53,6 +53,10 @@ jobs:
           TARBALL=$(ls -1 dsh-wallpaper-studio-*.tgz | head -n1)
           echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
           echo "打包产物：$TARBALL"
+          # 同时挂一份不带版本号的附件：市场目录用 …/releases/latest/download/dsh-wallpaper-studio.tgz
+          # 这个形状引用，文件名固定才不会在下一次发版时 404。
+          cp "$TARBALL" dsh-wallpaper-studio.tgz
+          echo "stable=dsh-wallpaper-studio.tgz" >> "$GITHUB_OUTPUT"
 
       - name: 校验 tgz 内容
         run: |
@@ -68,7 +72,9 @@ jobs:
         with:
           name: v${{ steps.meta.outputs.version }}
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.meta.outputs.tag }}
-          files: ${{ steps.pack.outputs.tarball }}
+          files: |
+            ${{ steps.pack.outputs.tarball }}
+            ${{ steps.pack.outputs.stable }}
           generate_release_notes: true
           body: |
             动态壁纸插件 v${{ steps.meta.outputs.version }}。
