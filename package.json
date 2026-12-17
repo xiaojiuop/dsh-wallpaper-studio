@@ -1,6 +1,6 @@
 {
   "name": "dsh-wallpaper-studio",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/xiaojiuop/dsh-wallpaper-studio.git"
@@ -76,7 +76,8 @@
     "check": "node scripts/check-client-bundle.mjs",
     "smoke": "node scripts/smoke.mjs",
     "progress": "node scripts/progress-check.cjs",
-    "test": "node scripts/build-client.mjs && node scripts/check-client-bundle.mjs && node scripts/selfcheck.cjs && node scripts/smoke.mjs && node scripts/progress-check.cjs",
+    "patch": "node scripts/patch-check.cjs",
+    "test": "node scripts/build-client.mjs && node scripts/check-client-bundle.mjs && node scripts/selfcheck.cjs && node scripts/smoke.mjs && node scripts/progress-check.cjs && node scripts/patch-check.cjs",
     "pack:tgz": "npm pack",
     "prepublishOnly": "npm run test"
   },

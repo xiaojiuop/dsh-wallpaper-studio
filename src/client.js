@@ -30,6 +30,10 @@ const PANEL_ID = 'wallpaper-studio';
 const STYLE_ID = 'dws-base-style';
 const TOKENS_STYLE_ID = 'dws-tokens';
 const LAYER_ID = 'dws-bg';
+const GLASS_ATTR = 'data-dws-glass';
+const SETTINGS_DIALOG_SELECTOR = '[role="dialog"][data-shortcut-modal="settings"]';
+const FOREGROUND_PROPS = ['color', '-webkit-text-fill-color', 'fill', 'stroke', 'caret-color', 'text-decoration-color', 'border-color', 'outline-color', 'column-rule-color', 'text-emphasis-color'];
+const FOREGROUND_TOKEN_REF = /var\(\s*(--dsw-[a-z0-9-]+)/g;
 const STORAGE_KEY = 'dsh-wallpaper-studio:v1';
 const DB_NAME = 'dsh-wallpaper-studio-db';
 const DB_STORE = 'media';
@@ -543,6 +547,12 @@ html[data-dws-active] :is([class*="_tabHost_"],[class*="_sidebarCol"],[class*="_
   .dws-progGrid{grid-template-columns:1fr;}
 }
 @media (max-width:900px){.dws-hero__actions{width:100%;margin-left:0;justify-content:flex-end;}}
+
+/* 设置卡片里的实心按钮 / 胶囊改为透明底，让壁纸透出来。
+ * 由 markGlassButtons() 只给「计算背景为实色」的按钮打标，避免误伤本来就透明的 ghost / link。 */
+html[data-dws-active] [data-dws-glass]{background:transparent!important;background-image:none!important;color:var(--dsw-alias-label-primary)!important;}
+/* 图片生成插件的设置卡片挂在插件详情页（不在设置弹窗里），单独兜底。 */
+html[data-dws-active] .dsh-ig-save{background:transparent!important;background-image:none!important;color:var(--dsw-alias-label-primary)!important;}
 `;
 
 /* ======================================================================
@@ -556,6 +566,11 @@ let objectKey = null;
 let mediaSeq = 0;
 let mediaCache = Object.create(null);
 let baseColor = '#111318';
+let fgTokenNames = null;
+let fgObserver = null;
+let fgScanTimer = 0;
+let glassTimer = 0;
+const fgPatchedRules = [];
 
 function ensureBaseStyle() {
   if (!HAS_DOM) return;
@@ -612,30 +627,59 @@ function modeTokens(settings, mode) {
   const l3 = mixHex(panel, base, 0.14);
   const mod = mixHex(panel, base, 0.06);
   const side = mixHex(panel, base, 0.04);
+  const overlay = mixHex(panel, base, 0.1);
 
   const tokens = {
     '--dsw-alias-bg-base': rgba(base, baseAlpha),
     '--dsw-alias-bg-layer-1': rgba(panel, sA),
     '--dsw-alias-bg-layer-2': rgba(l2, sA),
     '--dsw-alias-bg-layer-3': rgba(l3, sA),
-    '--dsw-alias-bg-overlay': rgba(mixHex(panel, base, 0.1), sA),
+    '--dsw-alias-bg-overlay': rgba(overlay, sA),
     '--dsw-alias-bg-module-platform': rgba(mod, sA),
     '--dsw-specific-sidebar-fill': rgba(side, sA),
     '--dsw-specific-bubble': rgba(panel, Math.min(1, sA + 0.06)),
     '--dsw-alias-fill-l1': rgba(mod, sA),
-    '--dsw-alias-fill-l2': rgba(mixHex(panel, base, 0.1), sA),
+    '--dsw-alias-fill-l2': rgba(overlay, sA),
     '--dsw-specific-menu': rgba(l3, mA),
     '--dsw-menu-surface-fill': rgba(l3, mA),
     '--dsw-specific-input-major': rgba(panel, iA),
   };
 
-  return { base: base, tokens: tokens };
+  /* 同一批令牌的不透明原色。宿主和插件有时把背景令牌当反色前景用
+   * （主按钮文字 color: var(--dsw-alias-bg-layer-1/3)、实心 Tag 的文字用 bg-layer-3），
+   * 透明度一叠上去，这些文字就跟着变成半透明，看起来发虚、像变大了。
+   * 前景兼容层只把这些前景声明改指到这里的实色，不动背景的透明令牌。 */
+  const solid = {
+    '--dsw-alias-bg-base': base,
+    '--dsw-alias-bg-layer-1': panel,
+    '--dsw-alias-bg-layer-2': l2,
+    '--dsw-alias-bg-layer-3': l3,
+    '--dsw-alias-bg-overlay': overlay,
+    '--dsw-alias-bg-module-platform': mod,
+    '--dsw-specific-sidebar-fill': side,
+    '--dsw-specific-bubble': panel,
+    '--dsw-alias-fill-l1': mod,
+    '--dsw-alias-fill-l2': overlay,
+    '--dsw-specific-menu': l3,
+    '--dsw-menu-surface-fill': l3,
+    '--dsw-specific-input-major': panel,
+  };
+
+  return { base: base, tokens: tokens, solid: solid };
 }
 
 function decl(obj) {
   return Object.keys(obj)
     .map(function (k) {
       return k + ':' + obj[k] + '!important';
+    })
+    .join(';');
+}
+
+function solidDecl(obj) {
+  return Object.keys(obj)
+    .map(function (k) {
+      return '--dws-opaque-' + k.slice(2) + ':' + obj[k];
     })
     .join(';');
 }
@@ -652,16 +696,212 @@ function writeTokens(settings) {
   const light = modeTokens(settings, 'light');
   const dark = modeTokens(settings, 'dark');
   baseColor = light.base;
+  fgTokenNames = Object.create(null);
+  Object.keys(light.tokens).forEach(function (k) {
+    fgTokenNames[k] = true;
+  });
   el.textContent =
     'body{' +
     decl(light.tokens) +
+    ';' +
+    solidDecl(light.solid) +
     '}\n' +
     'body[data-ds-dark-theme],body[data-theme="dark"],html[data-theme="dark"] body{' +
     decl(dark.tokens) +
+    ';' +
+    solidDecl(dark.solid) +
     '}\n' +
     'body[data-ds-dark-theme]{--dws-base-color:' +
     dark.base +
     '}\n';
+}
+
+/* ======================================================================
+ * 前景色兼容层
+ * ----------------------------------------------------------------------
+ * 壁纸为了透明，把 --dsw-alias-bg-* 等背景令牌改成 rgba(..., 低透明度)。
+ * 宿主和插件的主按钮、实心标签会把同一个令牌当「反色文字」用；令牌一变透明，
+ * 文字颜色也跟着半透明，在设置卡片里表现为字发虚 / 看起来变大。
+ *
+ * 做法：遍历所有已注入样式表，只把「前景属性里引用被覆盖令牌」的声明改指向
+ * --dws-opaque-* 实色变量；背景声明保持原样，所以面板、输入框、按钮底仍然透明。
+ * 直接改 CSSOM 声明而不是追加 !important 覆盖，保持原有选择器优先级与级联顺序。
+ * 新样式注入时由 head 的 MutationObserver 补扫；卸载 / 关闭壁纸时逐条还原。
+ * ==================================================================== */
+
+function foregroundOpaqueValue(value) {
+  if (!fgTokenNames || typeof value !== 'string') return value;
+  return value.replace(FOREGROUND_TOKEN_REF, function (m, name) {
+    return fgTokenNames[name] ? 'var(--dws-opaque-' + name.slice(2) : m;
+  });
+}
+
+function patchForegroundStyle(style) {
+  if (!style) return;
+  for (var i = 0; i < FOREGROUND_PROPS.length; i++) {
+    var prop = FOREGROUND_PROPS[i];
+    var value = style.getPropertyValue(prop);
+    if (!value || value.indexOf('var(') === -1) continue;
+    var next = foregroundOpaqueValue(value);
+    if (next === value) continue;
+    fgPatchedRules.push({
+      style: style,
+      prop: prop,
+      value: value,
+      priority: style.getPropertyPriority(prop),
+    });
+    style.setProperty(prop, next, style.getPropertyPriority(prop));
+  }
+}
+
+function patchForegroundRules(list) {
+  if (!list) return;
+  for (var i = 0; i < list.length; i++) {
+    var rule = list[i];
+    if (rule.style) patchForegroundStyle(rule.style);
+    if (rule.cssRules && rule.cssRules.length) patchForegroundRules(rule.cssRules);
+  }
+}
+
+function scanForegroundTokens() {
+  if (!HAS_DOM || !fgTokenNames) return;
+  var sheets = [];
+  var i;
+  for (i = 0; i < document.styleSheets.length; i++) sheets.push(document.styleSheets[i]);
+  if (document.adoptedStyleSheets) {
+    for (i = 0; i < document.adoptedStyleSheets.length; i++) sheets.push(document.adoptedStyleSheets[i]);
+  }
+  for (i = 0; i < sheets.length; i++) {
+    var sheet = sheets[i];
+    var owner = sheet.ownerNode;
+    if (owner && owner.dataset && owner.dataset.plugin === PLUGIN_ID) continue;
+    try {
+      patchForegroundRules(sheet.cssRules);
+    } catch (err) {
+      /* 跨源样式表读不到 cssRules，跳过 */
+    }
+  }
+}
+
+function scheduleForegroundScan() {
+  if (!HAS_DOM || fgScanTimer) return;
+  fgScanTimer = setTimeout(function () {
+    fgScanTimer = 0;
+    scanForegroundTokens();
+  }, 80);
+}
+
+function startForegroundCompat() {
+  if (!HAS_DOM) return;
+  scanForegroundTokens();
+  if (!fgObserver && typeof MutationObserver !== 'undefined' && document.head) {
+    fgObserver = new MutationObserver(function () {
+      scheduleForegroundScan();
+    });
+    fgObserver.observe(document.head, { childList: true, subtree: true, characterData: true });
+  }
+}
+
+function restoreForegroundTokens() {
+  for (var i = fgPatchedRules.length - 1; i >= 0; i--) {
+    var entry = fgPatchedRules[i];
+    try {
+      entry.style.setProperty(entry.prop, entry.value, entry.priority);
+    } catch (err) {
+      /* 样式表已销毁，无需还原 */
+    }
+  }
+  fgPatchedRules.length = 0;
+}
+
+function stopForegroundCompat() {
+  if (fgObserver) {
+    fgObserver.disconnect();
+    fgObserver = null;
+  }
+  if (fgScanTimer) {
+    clearTimeout(fgScanTimer);
+    fgScanTimer = 0;
+  }
+  restoreForegroundTokens();
+}
+
+/* ======================================================================
+ * 设置卡片按钮透明
+ * ----------------------------------------------------------------------
+ * 只处理设置弹窗里「计算背景为实色」的按钮 / 链接按钮 / 实心标签：
+ * 给它们打上 data-dws-glass，由 SHEET 里的规则改成透明底 + 主题前景色。
+ * 已经是半透明令牌底色的按钮不动；开关（role=switch / class 含 switch）不动，
+ * 左侧导航也不动，避免选中态失去辨识。弹窗每次打开重新扫描，300ms 轮询兜底
+ * 懒渲染与状态切换。 */
+
+function colorAlpha(value) {
+  if (!value) return 0;
+  var v = String(value).trim();
+  if (v === 'transparent') return 0;
+  var slash = v.lastIndexOf('/');
+  if (slash !== -1) {
+    var part = v.slice(slash + 1).replace(')', '').trim();
+    var pct = part.charAt(part.length - 1) === '%';
+    var a = parseFloat(part);
+    if (isFinite(a)) return pct ? a / 100 : a;
+  }
+  var m = /^rgba?\(([^)]+)\)$/i.exec(v);
+  if (m) {
+    var parts = m[1].split(/[,\s]+/).filter(Boolean);
+    if (parts.length >= 4) return parseFloat(parts[3]);
+    return 1;
+  }
+  return 1;
+}
+
+function clearGlassMarks() {
+  if (!HAS_DOM) return;
+  var marked = document.querySelectorAll('[' + GLASS_ATTR + ']');
+  for (var i = 0; i < marked.length; i++) marked[i].removeAttribute(GLASS_ATTR);
+}
+
+function markGlassButtons() {
+  if (!HAS_DOM) return;
+  var dialog = document.querySelector(SETTINGS_DIALOG_SELECTOR);
+  if (!dialog) {
+    clearGlassMarks();
+    return;
+  }
+  var nodes = dialog.querySelectorAll('button, a, [role="button"], [data-tone="solid"]');
+  for (var i = 0; i < nodes.length; i++) {
+    var el = nodes[i];
+    var skip = false;
+    try {
+      if (el.closest('nav')) skip = true;
+    } catch (err) {
+      /* ignore */
+    }
+    if (el.getAttribute('role') === 'switch' || /switch/i.test(String(el.className || ''))) skip = true;
+    if (skip || !el.getClientRects().length) {
+      if (el.hasAttribute(GLASS_ATTR)) el.removeAttribute(GLASS_ATTR);
+      continue;
+    }
+    if (el.hasAttribute(GLASS_ATTR)) continue;
+    var cs = window.getComputedStyle(el);
+    var solidBg = colorAlpha(cs.backgroundColor) >= 0.85;
+    var hasBgImage = cs.backgroundImage && cs.backgroundImage !== 'none';
+    if (solidBg || hasBgImage) el.setAttribute(GLASS_ATTR, '1');
+  }
+}
+
+function startGlassButtons() {
+  if (!HAS_DOM) return;
+  markGlassButtons();
+  if (!glassTimer) glassTimer = setInterval(markGlassButtons, 300);
+}
+
+function stopGlassButtons() {
+  if (glassTimer) {
+    clearInterval(glassTimer);
+    glassTimer = 0;
+  }
+  clearGlassMarks();
 }
 
 function stopVideo() {
@@ -815,6 +1055,8 @@ function applyAll(settings) {
   body.style.setProperty('--dws-ui-blur', clamp(settings.uiBlurPx, 0, 40) + 'px');
   body.style.setProperty('--dws-scrim', String(clamp(settings.scrim, 0, 100) / 100));
   writeTokens(settings);
+  startForegroundCompat();
+  startGlassButtons();
   body.style.setProperty('--dws-base-color', baseColor);
   applyFit(settings);
   syncMedia(settings);
@@ -822,6 +1064,8 @@ function applyAll(settings) {
 
 function teardown() {
   if (!HAS_DOM) return;
+  stopForegroundCompat();
+  stopGlassButtons();
   stopVideo();
   revokeAll();
   const prev = layerEl;
